@@ -1,0 +1,90 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #root {
+    min-height: 100svh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #3f3f3f;
+    border-radius: 3px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #555;
+  }
+
+  ::selection {
+    background: #f59e0b33;
+  }
+}
+
+@layer components {
+  .sentence-highlight {
+    background-color: #f59e0b33;
+    border-radius: 2px;
+    transition: background-color 0.15s ease;
+  }
+
+  .sentence-highlight-active {
+    background-color: #f59e0b66;
+    border-radius: 2px;
+  }
+
+  .reader-text {
+    font-family: Georgia, Cambria, serif;
+    font-size: 1.125rem;
+    line-height: 1.9;
+    color: inherit;
+  }
+
+  .slider-thumb {
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #f59e0b;
+    cursor: pointer;
+    border: none;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+  }
+
+  .slider-track {
+    appearance: none;
+    height: 4px;
+    border-radius: 2px;
+    background: #3f3f3f;
+    outline: none;
+    cursor: pointer;
+  }
+
+  .btn-icon {
+    @apply flex items-center justify-center rounded-full transition-all duration-150;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .btn-icon:active {
+    transform: scale(0.92);
+  }
+}
