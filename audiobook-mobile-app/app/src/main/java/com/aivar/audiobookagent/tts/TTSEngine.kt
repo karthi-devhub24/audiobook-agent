@@ -15,6 +15,8 @@ class TTSEngine(private val context: Context) {
     private var isActive: Boolean = false
     private var isPaused: Boolean = false
     private var isInitialized: Boolean = false
+    // Incremented on every play/stop/seek so onDone callbacks from a previous session are ignored.
+    private var playSessionId: Int = 0
 
     var onSentenceStart: ((Int) -> Unit)? = null
     var onEnd: (() -> Unit)? = null
@@ -55,9 +57,14 @@ class TTSEngine(private val context: Context) {
                     }
 
                     override fun onDone(utteranceId: String?) {
-                        val index = utteranceId?.removePrefix("sentence_")?.toIntOrNull() ?: return
-                        if (!isActive) return
-                        if (isPaused) return
+                        // utteranceId format: "s_<sessionId>_<index>"
+                        val parts = utteranceId?.split("_") ?: return
+                        if (parts.size != 3) return
+                        val sid = parts[1].toIntOrNull() ?: return
+                        val index = parts[2].toIntOrNull() ?: return
+                        // Ignore callbacks from a previous play/stop/seek session
+                        if (sid != playSessionId) return
+                        if (!isActive || isPaused) return
 
                         val nextIndex = index + 1
                         if (nextIndex < sentences.size) {
@@ -89,6 +96,7 @@ class TTSEngine(private val context: Context) {
 
     fun play(sentences: List<String>, startIndex: Int = 0) {
         if (!isInitialized) return
+        playSessionId++
         tts?.stop()
         this.sentences = sentences
         this.currentIndex = startIndex.coerceIn(0, (sentences.size - 1).coerceAtLeast(0))
@@ -110,6 +118,7 @@ class TTSEngine(private val context: Context) {
     }
 
     fun stop() {
+        playSessionId++
         isActive = false
         isPaused = false
         tts?.stop()
@@ -118,13 +127,13 @@ class TTSEngine(private val context: Context) {
     }
 
     fun seekTo(index: Int) {
+        playSessionId++
         val wasPlaying = isActive && !isPaused
         tts?.stop()
         currentIndex = index.coerceIn(0, (sentences.size - 1).coerceAtLeast(0))
         if (wasPlaying) {
             speakCurrent()
         } else {
-            // Just update position, notify UI
             onSentenceStart?.invoke(currentIndex)
         }
     }
@@ -163,7 +172,8 @@ class TTSEngine(private val context: Context) {
         }
 
         val text = sentences[currentIndex]
-        val utteranceId = "sentence_$currentIndex"
+        // Embed session ID so onDone can reject callbacks from a previous session.
+        val utteranceId = "s_${playSessionId}_$currentIndex"
 
         // Fire highlight update before speak() — onStart fires late on Android
         // (after audio begins), causing visible lag at speeds above 1x.

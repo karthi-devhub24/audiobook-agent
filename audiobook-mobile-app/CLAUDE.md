@@ -11,6 +11,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Install on connected device/emulator
 ./gradlew installDebug
 
+# Install APK via adb (device must have USB Debugging enabled)
+adb install app/build/outputs/apk/debug/app-debug.apk
+
 # Build release APK
 ./gradlew assembleRelease
 
@@ -48,6 +51,22 @@ Hilt is wired through `AudiobookApplication` (`@HiltAndroidApp`). `AppModule` (s
 
 - **Room** (`AppDatabase`, `BookDao`, `ChapterDao`) — `books` and `chapters` tables. `Book.lastReadChapterId` + `lastReadPosition` track resume state.
 - **DataStore Preferences** (`SettingsRepository`) — persists `AppSettings` (voice, rate, pitch, volume, autoPlayNext, highlightSentences, chunkMode). Key: `"app_settings"`.
+- **DB versioning**: `AppDatabase` is at version 2. Always add a `Migration` object when changing schema — never use `fallbackToDestructiveMigration()`. Current history: v1→v2 adds `coverImageUrl TEXT` to `books`.
+- **`BookRepository.deleteBook`** manually deletes chapters first (`chapterDao.deleteByBookId`), then the book — Room cascade delete is not configured.
+
+### Resume position & rewind
+
+`Book.lastReadPosition` stores the sentence index to resume from. The saved value is always pre-rewound by 2 sentences so the next session replays slightly earlier context. Save points:
+
+- **Pause** (`togglePlay` PLAYING→PAUSED): saves `max(0, currentIndex - 2)` to DB immediately.
+- **Sleep timer fires** (`sleepTimerFired()`): saves rewound index, updates `currentSentenceIndex` in UI state to the same rewound value, stops TTS.
+- **ViewModel destroyed** (`onCleared`): if playerState is not IDLE, commits the rewound position via `runBlocking(Dispatchers.IO)` before the scope is cancelled.
+
+On first load, `loadData()` detects `current.isLoading == true` and restores `currentSentenceIndex` from `book.lastReadPosition` (clamped to sentence count). Subsequent flow emissions (settings changes, etc.) leave the live index untouched.
+
+### Sleep timer
+
+`BookViewModel.setSleepTimer(minutes)` starts a `viewModelScope` coroutine that delays then calls `sleepTimerFired()` — **not** `stop()`. `sleepTimerFired()` rewinds the position, saves to DB, and sets the UI state without resetting `currentSentenceIndex` to 0. `stop()` (user-triggered stop button) still resets to 0.
 
 ### TTS pipeline
 
@@ -57,6 +76,8 @@ Hilt is wired through `AudiobookApplication` (`@HiltAndroidApp`). `AppModule` (s
 1. `selectChapter()` / `loadData()`: sentences = `TextSplitter.splitText(TextSplitter.stripDoubleQuotes(chapter.body), chunkMode)`
 2. `togglePlay()`: passes `sentences.map { TextSplitter.sanitizeForTTS(it) }` to `ttsEngine.play()`
 3. `uiState.sentences` holds raw (display-clean, no sanitization) sentences — the same split used by the sentence highlighter.
+
+`VoiceUi.optionsForVoices()` converts raw engine IDs (e.g. `en-us-x-sfg-network`) to human-readable `"English (United States) (online)"` labels for the voice picker. It disambiguates duplicate locale labels using the engine ID tail.
 
 ### Text processing (`utils/TextSplitter.kt`)
 
@@ -76,7 +97,9 @@ Direct OkHttp + Jsoup — no CORS proxy needed (native HTTP). Strips ads (`[id^=
 
 ### Import loop (`LibraryViewModel.createBook`)
 
-`position` starts at `extractChapterNumber(url)` (the chapter number from the pasted URL), not at 1. Chapters outside `fromChapter..toChapter` are fetched (to follow next-chapter links) but not saved. Loop ends when `position >= toChapter` or `nextUrl == null`.
+`LibraryViewModel` exposes `importState: StateFlow<ImportState>` — a sealed class with states: `Idle | Previewing | Preview | Importing(fetched, currentTitle) | Done | Error`. The UI observes this to show progress and errors.
+
+Same rules as web `CreateBookModal`: `position` starts at `extractChapterNumber(url)`. `fromChapter` / `toChapter` are nullable — null **To** means no cap (`Int.MAX_VALUE`); null **From** means `startAt = urlStart`. If From is set, `startAt = max(urlStart, fromChapter)`. Chapters before `startAt` are still fetched (to follow next links) but not saved. Loop runs while `currentUrl != null && position <= endAt`, then `delay(600)` between pages. Stops when `nextUrl == null`. `NovelScraper` must not treat trailing `/` on `#next_chap` as a dead link (matches web `isDeadLink`).
 
 ### Navigation
 
@@ -85,6 +108,14 @@ Direct OkHttp + Jsoup — no CORS proxy needed (native HTTP). Strips ads (`[id^=
 ### Highlight display
 
 `BookScreen` uses `splitTextByParagraphs` to render one paragraph-block per paragraph, each sentence in its own `Text` or `Box` span. The active sentence index from `uiState.currentSentenceIndex` maps to the flat index across all paragraphs — same logic as the web app's `WordHighlighter`.
+
+### Reader bar visibility
+
+Top and bottom bars toggle on screen tap (`barsVisible = !barsVisible`). There is no scroll-based hide logic — the `LaunchedEffect` watching `readerListState.isScrollInProgress` was removed. `ReaderPanel`'s `onTap` callback drives the toggle; autoscroll from TTS does not affect bar visibility.
+
+### Book deletion (undo)
+
+Deletion is optimistic: `LibraryViewModel.deleteBook(bookId)` filters the book out of the `books` StateFlow immediately via `_pendingDeleteId`, then starts a 10-second `deleteJob` coroutine before touching the DB. `undoDelete()` cancels the job and clears the filter — the book reappears with no DB write. `onCleared()` commits any still-pending delete via `runBlocking(Dispatchers.IO)` so the book doesn't ghost-resurrect on the next launch. The UI shows a `Snackbar` with an "Undo" action (`SnackbarDuration.Long`); the confirmation `AlertDialog` has been removed.
 
 ## Key SDK versions
 
@@ -96,3 +127,4 @@ Direct OkHttp + Jsoup — no CORS proxy needed (native HTTP). Strips ads (`[id^=
 - Jsoup 1.17.2
 - DataStore 1.1.1
 - Navigation Compose 2.7.7
+- Coil 2.6.0 (cover image loading)

@@ -18,7 +18,10 @@ data class AppSettings(
     val volume: Float = 1.0f,
     val autoPlayNext: Boolean = true,
     val highlightSentences: Boolean = true,
-    val chunkMode: ChunkMode = ChunkMode.SENTENCE
+    val chunkMode: ChunkMode = ChunkMode.SENTENCE,
+    val darkMode: Boolean = true,
+    val fontSize: Float = 16f,
+    val fontFamily: String = ""
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "app_settings")
@@ -35,6 +38,9 @@ class SettingsRepository @Inject constructor(
         val AUTO_PLAY_NEXT = booleanPreferencesKey("auto_play_next")
         val HIGHLIGHT_SENTENCES = booleanPreferencesKey("highlight_sentences")
         val CHUNK_MODE = stringPreferencesKey("chunk_mode")
+        val DARK_MODE = booleanPreferencesKey("dark_mode")
+        val FONT_SIZE = floatPreferencesKey("font_size")
+        val FONT_FAMILY = stringPreferencesKey("font_family")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -45,7 +51,10 @@ class SettingsRepository @Inject constructor(
             volume = prefs[Keys.VOLUME] ?: 1.0f,
             autoPlayNext = prefs[Keys.AUTO_PLAY_NEXT] ?: true,
             highlightSentences = prefs[Keys.HIGHLIGHT_SENTENCES] ?: true,
-            chunkMode = ChunkMode.valueOf(prefs[Keys.CHUNK_MODE] ?: ChunkMode.SENTENCE.name)
+            chunkMode = ChunkMode.valueOf(prefs[Keys.CHUNK_MODE] ?: ChunkMode.SENTENCE.name),
+            darkMode = prefs[Keys.DARK_MODE] ?: true,
+            fontSize = prefs[Keys.FONT_SIZE] ?: 16f,
+            fontFamily = prefs[Keys.FONT_FAMILY] ?: ""
         )
     }
 
@@ -58,7 +67,10 @@ class SettingsRepository @Inject constructor(
                 volume = prefs[Keys.VOLUME] ?: 1.0f,
                 autoPlayNext = prefs[Keys.AUTO_PLAY_NEXT] ?: true,
                 highlightSentences = prefs[Keys.HIGHLIGHT_SENTENCES] ?: true,
-                chunkMode = ChunkMode.valueOf(prefs[Keys.CHUNK_MODE] ?: ChunkMode.SENTENCE.name)
+                chunkMode = ChunkMode.valueOf(prefs[Keys.CHUNK_MODE] ?: ChunkMode.SENTENCE.name),
+                darkMode = prefs[Keys.DARK_MODE] ?: true,
+                fontSize = prefs[Keys.FONT_SIZE] ?: 16f,
+            fontFamily = prefs[Keys.FONT_FAMILY] ?: ""
             )
             val updated = transform(current)
             prefs[Keys.VOICE_NAME] = updated.voiceName
@@ -68,6 +80,9 @@ class SettingsRepository @Inject constructor(
             prefs[Keys.AUTO_PLAY_NEXT] = updated.autoPlayNext
             prefs[Keys.HIGHLIGHT_SENTENCES] = updated.highlightSentences
             prefs[Keys.CHUNK_MODE] = updated.chunkMode.name
+            prefs[Keys.DARK_MODE] = updated.darkMode
+            prefs[Keys.FONT_SIZE] = updated.fontSize
+            prefs[Keys.FONT_FAMILY] = updated.fontFamily
         }
     }
 }

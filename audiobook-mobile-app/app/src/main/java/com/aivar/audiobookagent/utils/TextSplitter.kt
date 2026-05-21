@@ -4,38 +4,50 @@ enum class ChunkMode { SENTENCE, PARAGRAPH }
 
 object TextSplitter {
 
-    // Remove all double-quote variants from stored/display text.
-    // Applied at import time AND at render time so existing chapters are also clean.
-    // Raw string regex with actual Unicode chars (U+0022, U+201C, U+201D, U+201E, U+201F)
-    // so the character class is immune to file encoding corruption.
+    // U+0000 null -- never in novel text, not in [.!?], so sentence regex treats it as sentence body.
+    private const val ABBR_PLACEHOLDER = '\u0000'
+
+    // Common abbreviations whose trailing period must not trigger a sentence split.
+    private val ABBREV_REGEX = Regex(
+        """\\b(Mr|Mrs|Ms|Dr|Prof|Sr|Jr|Rev|Gov|Sgt|Cpl|Pvt|Lt|Gen|Capt|Col|Maj|St|Mt|Ft|vs|etc|al|pp|no|vol|ch|fig|dept|est|approx)\\.""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun protectAbbreviations(text: String): String =
+        ABBREV_REGEX.replace(text) { it.value.dropLast(1) + ABBR_PLACEHOLDER }
+
+    private fun restoreAbbreviations(text: String): String =
+        text.replace(ABBR_PLACEHOLDER, '.')
+
     fun stripDoubleQuotes(text: String): String {
-        return text.replace(Regex("""["“”„‟]"""), "")
+        return text
+            .replace("\u0022".toRegex(), "")
+            .replace("\u201C".toRegex(), "")
+            .replace("\u201D".toRegex(), "")
+            .replace("\u201E".toRegex(), "")
+            .replace("\u201F".toRegex(), "")
     }
 
-    // Sanitize text for speech only — converts smart punctuation to TTS-friendly equivalents.
-    // Does NOT affect sentence splitting (called per-sentence after splitting).
     fun sanitizeForTTS(text: String): String {
         return text
-            .replace('‘', ''')  // left single quotation mark → ASCII '
-            .replace('’', ''')  // right single quotation mark / apostrophe → ASCII '
-            .replace('‚', ''')  // single low-9 quotation mark
-            .replace('‛', ''')  // single high-reversed-9 quotation mark
-            .replace('–', ',')        // en-dash → pause
-            .replace('—', ',')        // em-dash → pause
-            .replace('…', '.')        // ellipsis → period (natural pause)
-            .replace(' ', ' ')        // non-breaking space → regular space
+            .replace('\u2018', '\'') // left single quotation mark
+            .replace('\u2019', '\'') // right single / apostrophe
+            .replace('\u201A', '\'') // single low-9 quotation mark
+            .replace('\u201B', '\'') // single high-reversed-9 quotation mark
+            .replace('\u2013', ',') // en-dash -> pause
+            .replace('\u2014', ',') // em-dash -> pause
+            .replace('\u2026', '.') // ellipsis -> period
+            .replace('\u00A0', ' ') // non-breaking space
             .trim()
     }
 
     fun splitIntoSentences(text: String): List<String> {
-        // Split on the text as-is (no sanitization here) so that display indices
-        // and TTS indices stay in sync — sanitization is applied per-sentence at speak time.
         val cleaned = text.replace(Regex("""\r\n|\r"""), "\n")
         if (cleaned.isBlank()) return emptyList()
-
-        val sentenceRegex = Regex("""[^.!?]+(?:[.!?]+['»]?|\n\n|$)""")
-        return sentenceRegex.findAll(cleaned)
-            .map { it.value.trim() }
+        val protected = protectAbbreviations(cleaned)
+        val sentenceRegex = Regex("""[^.!?]+(?:[.!?]+['\u00BB]?|\n\n|$)""")
+        return sentenceRegex.findAll(protected)
+            .map { restoreAbbreviations(it.value).trim() }
             .filter { it.isNotBlank() }
             .toList()
             .ifEmpty { listOf(cleaned.trim()) }
@@ -56,7 +68,6 @@ object TextSplitter {
 
     /**
      * Splits text into paragraphs, each further split into sentences.
-     * Outer list = paragraphs, inner list = sentences within paragraph.
      * flatten() of result matches splitText() exactly so highlight indices align.
      */
     fun splitTextByParagraphs(text: String, mode: ChunkMode): List<List<String>> {

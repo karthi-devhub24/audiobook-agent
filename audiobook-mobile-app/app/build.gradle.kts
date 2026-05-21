@@ -96,6 +96,9 @@ dependencies {
     // Jsoup
     implementation("org.jsoup:jsoup:1.17.2")
 
+    // Coil (image loading)
+    implementation("io.coil-kt:coil-compose:2.6.0")
+
     // DataStore
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
